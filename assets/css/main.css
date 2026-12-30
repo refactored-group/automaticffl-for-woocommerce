@@ -125,17 +125,13 @@ body {
  *            the dealer lock and starts a fresh names-only destination.
  *            While locked, only customer-managed names stay editable.
  *
- * Selectors target stable HTML attributes (input name + element id)
- * — not WooCommerce's internal .wc-block-components-* class names —
- * to stay NFR-1 doc-clean. WC Blocks renders shipping fields with:
+ * WC Blocks renders shipping fields with:
  *   - text inputs:  name="shipping_<field>", id="shipping-<field>"
  *   - state/country selects: id="shipping-<field>" (no name attr)
  *
- * The text-input wrapper is one div deep (input is a direct child),
- * so :has(> input[...]) matches the wrapper. The select wrapper is
- * two divs deep (select inside .wc-blocks-components-select__container
- * inside .wc-blocks-components-select), so :has(> div > select[...])
- * targets the outer wrapper.
+ * State and country can switch between a text input and a nested
+ * select. Only hide their field rows. Counting two wrappers above a
+ * text input would hide the entire form, including customer names.
  *
  * Only hide first_name and last_name when the store supplies the
  * recipient, including the time before the shopper selects a dealer.
@@ -153,15 +149,12 @@ body.automaticffl-ffl-required #shipping-fields div:has(> select[id^="shipping-"
 body.automaticffl-ffl-required #shipping-fields .wc-block-components-address-form__address_2-toggle,
 body.automaticffl-ffl-required #shipping-fields .wc-block-components-address-form__address_2-hidden-input,
 body.automaticffl-ffl-required div:has(> input[name="shipping_address_1"]),
-body.automaticffl-ffl-required div:has(> input[name="shipping_address_2"]),
+body.automaticffl-ffl-required div:has(> input[name="shipping_address_2"]:not(.wc-block-components-address-form__address_2-hidden-input)),
 body.automaticffl-ffl-required div:has(> input[name="shipping_city"]),
 body.automaticffl-ffl-required div:has(> input[name="shipping_postcode"]),
 body.automaticffl-ffl-required div:has(> input[name="shipping_phone"]),
 body.automaticffl-ffl-required div:has(> input[name="shipping_company"]),
-body.automaticffl-ffl-required div:has(> div > select#shipping-state),
-body.automaticffl-ffl-required div:has(> div > select#shipping-country),
-body.automaticffl-ffl-required div:has(> div > input#shipping-state),
-body.automaticffl-ffl-required div:has(> div > input#shipping-country) {
+body.automaticffl-ffl-required #shipping-fields :is(#shipping, .wc-block-components-address-form) > div:has(#shipping-state, #shipping-country) {
   display: none !important;
 }
 

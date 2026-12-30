@@ -99,7 +99,7 @@ Yes. Automatic FFL is also available as a BigCommerce app and Magento extension.
 
 = 1.0.36 =
 * Added the Automatic FFL store setting “Use a custom shipping recipient” for Classic and Checkout Blocks. Leave both names blank to ship to the dealer by name or enter both for a fixed recipient. Customer naming remains the default.
-* When the store supplies the recipient, checkout hides both shipping name fields as soon as a dealer is required. Billing stays editable.
+* When the store supplies the recipient, checkout hides both shipping name fields as soon as a dealer is required. Otherwise, shipping names stay editable with either a text field or dropdown for State. Billing stays editable.
 
 = 1.0.35 =
 * Registers Classic dealer fields as native checkout data and synchronizes one current selection for builder and gateway compatibility.

@@ -3,6 +3,7 @@
 2026-12-30 - Version 1.0.36
 * Added the option to use the selected dealer or a fixed recipient on FFL shipments in Classic and Checkout Blocks
 * Hid shipping name fields before dealer selection when the store supplies the recipient, including for guests and customers with saved addresses
+* Kept customer names editable in Checkout Blocks when the recipient option is off and WooCommerce renders State as a text field
 * Kept customer billing and saved shipping separate when selecting, replacing or clearing a dealer
 
 2026-11-12 - Version 1.0.35

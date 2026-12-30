@@ -1,5 +1,7 @@
 # Local WooCommerce Acceptance Fixture
 
+Run `node tests/integration/blocks-shipping-names.cjs` from the plugin root to check shipping name visibility with the shipped stylesheet. This standalone test uses Playwright with Chromium or installed Chrome. It runs offline without a WordPress site.
+
 This fixture is destructive only to records that it creates in a disposable localhost WordPress/WooCommerce site. Never run it against a merchant, staging, or production site.
 
 ## Prerequisites
