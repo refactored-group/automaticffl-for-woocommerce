@@ -12,6 +12,7 @@ function wp_json_encode($value) { return json_encode($value); }
 function esc_js($value) { return addslashes($value); }
 function __($value, $domain) { return $value; }
 $restricted_states = array('CA', 'NY', 'DC', 'AS', 'GU', 'MP', 'PR', 'VI');
+$use_store_recipient = true;
 $allowed_origins = array('http://localhost:9090');
 $messages = array('ammoSelectState' => 'Select a state', 'fflRequiredForState' => 'Select a dealer', 'selectDealerBeforeOrder' => 'Dealer required');
 include 'templates/checkout/ammo-state-selector-js.php';
@@ -38,6 +39,7 @@ include 'templates/checkout/ffl-map-js.php';
       const $ = w.jQuery;
       for (const match of scripts.matchAll(/<script>([\s\S]*?)<\/script>/g)) w.eval(match[1]);
       await new Promise(resolve => $(resolve));
+      assert.equal($(w.document.body).hasClass('automaticffl-managed-recipient'), true, 'hide shipping names before selection in a restricted state');
       assert.equal($('form.checkout').triggerHandler('checkout_place_order'), false, 'restricted ammo requires a dealer');
       assert.equal($('.automaticffl-checkout-error').text(), 'Dealer required', 'restricted ammo shows one dealer error');
 
@@ -71,6 +73,7 @@ include 'templates/checkout/ffl-map-js.php';
       assert.equal($('#shipping_address_1').val(), billingOnly ? '' : 'Customer street');
       assert.equal($('#billing_first_name').val(), 'Alex');
       $('#shipping_state').val('CA').trigger('change');
+      assert.equal($(w.document.body).hasClass('automaticffl-managed-recipient'), true, 'hide names again on return to a restricted state');
 
       for (const [id, state] of [[101, 'TX'], [202, 'CO'], [303, 'DC']]) {
         w.dispatchEvent(new w.MessageEvent('message', {

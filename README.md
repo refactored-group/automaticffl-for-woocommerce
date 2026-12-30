@@ -19,6 +19,8 @@ Mixed-cart banners in Classic and Blocks let shoppers choose which group to chec
 
 In Automatic FFL, edit your WooCommerce store and enable **Use a custom shipping recipient**. Leave both fields blank to use the selected dealer’s name once, without a second company line. Enter both names to use a fixed recipient and keep the dealer company. Leave the switch off to use the customer’s name. This applies to dealer shipments in Classic and Checkout Blocks.
 
+With this setting enabled, checkout hides both shipping name fields as soon as a dealer is required, even before selection. Guests and signed-in customers can still edit billing. Personal deliveries keep the usual shipping fields.
+
 ## Overview
 
 Automatic FFL for WooCommerce is a powerful extension designed to simplify the process of shipping firearms and ammunition to Federal Firearms License (FFL) dealers. The extension seamlessly integrates with both the classic and block-based WooCommerce checkouts, adding a user-friendly interface that allows customers to select an FFL dealer near them for order pickup. It automatically detects firearms and ammunition in the cart, enforces state-based shipping restrictions, and handles mixed carts containing both regulated and non-regulated items. With this extension, you can ensure compliance with firearms and ammunitions shipping regulations while providing a convenient experience for your customers.

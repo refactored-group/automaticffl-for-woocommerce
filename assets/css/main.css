@@ -137,8 +137,8 @@ body {
  * inside .wc-blocks-components-select), so :has(> div > select[...])
  * targets the outer wrapper.
  *
- * first_name and last_name are intentionally NOT in the list — those
- * stay editable unless the dealer supplies the recipient above.
+ * Only hide first_name and last_name when the store supplies the
+ * recipient, including the time before the shopper selects a dealer.
  *
  * :has() browser support: Safari 15.4+ (Mar 2022), Chrome 105+
  * (Aug 2022), Firefox 121+ (Dec 2023). Within WC Blocks' modern

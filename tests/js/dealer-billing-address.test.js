@@ -110,6 +110,62 @@ const setNativeShippingEditing = ( editing ) => {
 	} );
 };
 
+const namesHidden = () => document.body.classList.contains( 'automaticffl-managed-recipient' );
+
+test.each( [ 'guest', 'account', 'saved address' ] )( 'managed %s shipping hides names before dealer selection and after remount', ( mode ) => {
+	mockForced = false;
+	mockSettings.useGenericFflRecipientName = true;
+	mockSettings.userName = mode === 'guest' ? {} : { first_name: 'Account', last_name: 'Owner' };
+	const original = mode === 'saved address' ? { ...customer } : {};
+	mockCustomer.shippingAddress = original;
+	render();
+	expect( mount.textContent ).toContain( 'Find a Dealer' );
+	expect( namesHidden() ).toBe( true );
+	expect( mockCustomer.shippingAddress ).toEqual( original );
+	expect( mockCustomer.billingAddress ).toEqual( customer );
+	expect( mockShipping ).not.toHaveBeenCalled();
+	act( () => root.render( null ) );
+	expect( namesHidden() ).toBe( false );
+	render();
+	expect( namesHidden() ).toBe( true );
+	choose( { ...texas, firstName: 'FFL', lastName: 'Receiving' } );
+	expect( namesHidden() ).toBe( true );
+	expect( mockCustomer.shippingAddress ).toMatchObject( { first_name: 'FFL', last_name: 'Receiving' } );
+	expect( mockCustomer.billingAddress ).toEqual( customer );
+} );
+
+test.each( [
+	{ useGenericFflRecipientName: false },
+	{ useGenericFflRecipientName: 'false' },
+	{ useGenericFflRecipientName: true, hasFirearms: false },
+	{ useGenericFflRecipientName: true, isMixedCart: true },
+	{ useGenericFflRecipientName: true, isConfigured: false },
+	{ useGenericFflRecipientName: true, isApiAvailable: false },
+] )( 'personal or unavailable checkout keeps name inputs accessible %j', ( settings ) => {
+	mockSettings = { ...mockSettings, ...settings };
+	render();
+	expect( namesHidden() ).toBe( false );
+} );
+
+test( 'managed ammo hides names only for a restricted destination and does not require hidden names on native Edit', () => {
+	mockForced = false;
+	mockSettings = { ...nativeEditAmmoSettings(), useGenericFflRecipientName: true };
+	mockCustomer.shippingAddress = { ...customer, state: 'CA' };
+	render();
+	expect( namesHidden() ).toBe( true );
+	setNativeShippingEditing( true );
+	expect( namesHidden() ).toBe( false );
+	mockValidationErrors.shipping_first_name = { message: 'Required' };
+	act( () => mockShipping( { ...customer, state: 'CA', first_name: '', last_name: '', postcode: '' } ) );
+	expect( mount.textContent ).not.toContain( 'Find a Dealer' );
+	expect( namesHidden() ).toBe( true );
+	act( () => mockShipping( { postcode: '90001' } ) );
+	expect( mount.textContent ).toContain( 'Find a Dealer' );
+	expect( namesHidden() ).toBe( true );
+	act( () => mockShipping( { state: 'UT' } ) );
+	expect( namesHidden() ).toBe( false );
+} );
+
 test( 'initial saved ammo address remains intact and routes without a pre-dealer lock', () => {
 	mockForced = false;
 	const savedShipping = { ...customer, state: 'CA', postcode: '90001' };

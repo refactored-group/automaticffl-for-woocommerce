@@ -10,6 +10,7 @@
  *
  * Available variables:
  * @var array $restricted_states Array of state codes where FFL is required.
+ * @var bool  $use_store_recipient Whether the store supplies dealer shipment names.
  * @var array $messages          Centralized messages from Messages class.
  */
 
@@ -18,6 +19,7 @@ defined( 'ABSPATH' ) || exit;
 <script>
 jQuery(document).ready(function($) {
 	const restrictedStates = <?php echo wp_json_encode( $restricted_states ); ?>;
+	const useStoreRecipient = <?php echo wp_json_encode( $use_store_recipient ); ?>;
 	const destinationResolver = window.AutomaticFflAmmoDestination;
 	let fflRequired = false;
 
@@ -29,8 +31,7 @@ jQuery(document).ready(function($) {
 	let pickedDealerState = '';
 
 	// Selectors for shipping fields to hide in restricted state.
-	// Excludes name fields (customer must be able to enter their own name) and
-	// the state field (customer must be able to switch out of the restricted state).
+	// Names follow the store setting. State stays available for destination changes.
 	const shippingAddressSelectors = [
 		'#shipping_company_field',
 		'#shipping_country_field',
@@ -237,6 +238,9 @@ jQuery(document).ready(function($) {
 			return;
 		}
 
+		// Before selection use the store preference. After selection the map
+		// handles the resolved pair, even if the settings read failed.
+		$(document.body).toggleClass('automaticffl-managed-recipient', useStoreRecipient && isRestricted);
 		if (!state) {
 			clearDealerRequiredCheckoutError();
 			// No state selected yet: prompt, full shipping form visible.

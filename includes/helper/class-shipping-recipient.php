@@ -11,6 +11,41 @@ defined( 'ABSPATH' ) || exit;
 
 class Shipping_Recipient {
 	/**
+	 * The map supplies actual names only after a pick. Read the store switch
+	 * once per checkout page so both renderers know whether to ask for names.
+	 * An unavailable setting leaves the shopper fields usable until the pick.
+	 */
+	public static function enabled_for_checkout(): bool {
+		static $enabled = array();
+
+		if ( ! is_checkout() || is_wc_endpoint_url( 'order-received' ) || is_wc_endpoint_url( 'order-pay' )
+			|| ( defined( 'DOING_AJAX' ) && DOING_AJAX ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+			|| ! Config::get_store_hash() || ! Config::get_google_maps_api_key() ) {
+			return false;
+		}
+
+		$url = Config::get_ffl_store_url();
+		if ( ! isset( $enabled[ $url ] ) ) {
+			$response = wp_remote_get(
+				$url,
+				array(
+					'timeout'             => 2,
+					'redirection'         => 0,
+					'limit_response_size' => 65536,
+					'headers'             => array( 'Accept' => 'application/json' ),
+				)
+			);
+			$enabled[ $url ] = false;
+			if ( ! is_wp_error( $response ) && 200 === wp_remote_retrieve_response_code( $response ) ) {
+				$store = json_decode( wp_remote_retrieve_body( $response ), true );
+				$enabled[ $url ] = true === ( $store['use_generic_ffl_recipient_name'] ?? false );
+			}
+		}
+
+		return $enabled[ $url ];
+	}
+
+	/**
 	 * Return a shipping override, an empty array for customer naming, or null
 	 * for an incomplete selection. Only an explicit empty company paired with
 	 * both resolved names means the dealer is already on the recipient line.

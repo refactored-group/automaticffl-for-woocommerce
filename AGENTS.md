@@ -207,7 +207,7 @@ Ensure all version references reflect the same version number for consistency.
 
 ## Recent Changes
 
-- **v1.0.36** Added dealer and fixed shipping recipients for Classic and Checkout Blocks while preserving customer billing and personal addresses.
+- **v1.0.36** Added dealer and fixed shipping recipients for Classic and Checkout Blocks. Hide shipping names before dealer selection when the store supplies the recipient. Preserve billing and personal addresses.
 
 - **v1.0.35:** Made complete FFL dealer data native to Classic checkout snapshots, enforced one current complete selection, and reduced Classic FFL validation to one dynamic actionable dealer error
 - **v1.0.33:** Added native U.S. territory ammunition routing across Classic and Blocks checkout while preserving D.C., customer billing, and dealer shipping behavior

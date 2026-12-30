@@ -1360,8 +1360,7 @@ class Plugin {
 	 * carts, plus the surrounding shipping fields for firearms carts.
 	 *
 	 * Firearms: dealer selection handles shipping, so the full address form
-	 * is hidden (except the first/last name fields, which the customer must
-	 * fill for the shipping label).
+	 * is hidden. Only stores using the shopper as recipient need name fields.
 	 *
 	 * Ammo-only: always hide the WC h3 — our ammo-state-selector template
 	 * renders its own "Shipping Address" heading. Field-level show/hide is
@@ -1397,6 +1396,9 @@ class Plugin {
 					display: none !important;
 				}
 			';
+			if ( Shipping_Recipient::enabled_for_checkout() ) {
+				$css .= '#shipping_first_name_field, #shipping_last_name_field { display: none !important; }';
+			}
 			wp_add_inline_style( 'automaticffl-main', $css );
 			return;
 		}

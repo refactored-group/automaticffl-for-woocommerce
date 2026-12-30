@@ -2,6 +2,7 @@
 /** Cart requests must finish while classic checkout still enforces separation. */
 
 use RefactoredGroup\AutomaticFFL\Plugin;
+use RefactoredGroup\AutomaticFFL\Helper\Shipping_Recipient;
 use RefactoredGroup\AutomaticFFL\Views\Checkout;
 
 require_once dirname( __DIR__, 2 ) . '/includes/class-plugin.php';
@@ -48,6 +49,62 @@ function affl_classic_checkout_plugin() {
 	$_POST = array( 'billing_first_name' => 'Test', 'billing_last_name' => 'Customer', 'billing_state' => 'UT' );
 	return ( new ReflectionClass( Plugin::class ) )->newInstanceWithoutConstructor();
 }
+
+function wp_add_inline_style( $handle, $css ) {
+	$GLOBALS['affl_inline_styles'][ $handle ][] = $css;
+}
+
+affl_test( 'Classic hides only shipping names before dealer selection for enabled stores', function () {
+	foreach ( array( 'guest', 'signed-in', 'saved', 'disabled' ) as $mode ) {
+		affl_cart_blocks_fixture( array( array( 'id' => 1 ) ) );
+		unset( WC()->cart->items['b'] );
+		$GLOBALS['affl_is_checkout'] = true;
+		$GLOBALS['affl_logged_in'] = 'guest' !== $mode;
+		$GLOBALS['affl_user_meta'][1] = 'saved' === $mode ? array( 'shipping_first_name' => 'Alex', 'shipping_last_name' => 'Shopper' ) : array();
+		$GLOBALS['affl_options']['wc_ffl_store_hash'] = 'classic-' . $mode;
+		$GLOBALS['affl_options']['wc_ffl_google_maps_api_key'] = 'fixture';
+		$GLOBALS['affl_inline_styles'] = array();
+		$GLOBALS['affl_http_calls'] = array();
+		$enabled = 'disabled' !== $mode;
+		$GLOBALS['affl_http_queue'][] = affl_http_response( 200, array( 'use_generic_ffl_recipient_name' => $enabled ) );
+		affl_classic_checkout_plugin()->maybe_hide_ship_to_different_address();
+		$css = implode( '', $GLOBALS['affl_inline_styles']['automaticffl-main'] );
+		foreach ( array( 'first_name', 'last_name' ) as $field ) {
+			affl_assert_same( $enabled, false !== strpos( $css, "#shipping_{$field}_field" ), $mode );
+			affl_assert_false( false !== strpos( $css, "#billing_{$field}_field" ) );
+		}
+		affl_assert_same( $enabled, Shipping_Recipient::enabled_for_checkout() );
+		affl_assert_same( 2, count( $GLOBALS['affl_http_calls'] ), 'Classification plus a single store lookup per render.' );
+		affl_assert_same( 'GET', $GLOBALS['affl_http_calls'][1]['method'] );
+		affl_assert_same( 'https://app.automaticffl.com/store-front/api/stores/classic-' . $mode, $GLOBALS['affl_http_calls'][1]['url'] );
+	}
+} );
+
+affl_test( 'recipient visibility requires a valid checkout store response and never caches across environments', function () {
+	$GLOBALS['affl_options']['wc_ffl_store_hash'] = 'flag';
+	$GLOBALS['affl_options']['wc_ffl_google_maps_api_key'] = 'fixture';
+	affl_assert_false( Shipping_Recipient::enabled_for_checkout() );
+	affl_assert_same( array(), $GLOBALS['affl_http_calls'] );
+	$GLOBALS['affl_is_checkout'] = true;
+	$GLOBALS['affl_http_queue'][] = affl_http_response( 200, array( 'use_generic_ffl_recipient_name' => true ) );
+	affl_assert_true( Shipping_Recipient::enabled_for_checkout() );
+	$GLOBALS['affl_options']['wc_ffl_sandbox_mode'] = '1';
+	$GLOBALS['affl_http_queue'][] = affl_http_response( 200, array( 'use_generic_ffl_recipient_name' => false ) );
+	affl_assert_false( Shipping_Recipient::enabled_for_checkout() );
+	foreach ( array(
+		new WP_Error( 'timeout', 'Timed out' ),
+		affl_http_response( 503, array( 'use_generic_ffl_recipient_name' => true ) ),
+		affl_http_response( 200, array( 'use_generic_ffl_recipient_name' => 'false' ) ),
+		affl_http_response( 200, 'invalid' ),
+		affl_http_response( 200, array() ),
+	) as $index => $response ) {
+		$GLOBALS['affl_options']['wc_ffl_store_hash'] = 'failed-' . $index;
+		$GLOBALS['affl_http_queue'][] = $response;
+		affl_assert_false( Shipping_Recipient::enabled_for_checkout() );
+		affl_assert_false( Shipping_Recipient::enabled_for_checkout() );
+		affl_assert_same( 3 + $index, count( $GLOBALS['affl_http_calls'] ) );
+	}
+} );
 
 class AFFL_Test_Classic_Order {
 	public $meta = array();

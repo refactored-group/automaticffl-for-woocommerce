@@ -9,7 +9,7 @@
  * body class that drives the CSS rules hiding non-name shipping fields.
  */
 
-import { useState, useEffect, useCallback, useRef, useMemo } from '@wordpress/element';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { CART_STORE_KEY } from '@woocommerce/block-data';
@@ -91,6 +91,7 @@ const getSettings = () => {
 		allowedOrigins: settings.allowedOrigins || [],
 		userName: settings.userName || { first_name: '', last_name: '' },
 		isConfigured: settings.isConfigured || false,
+		useGenericFflRecipientName: settings.useGenericFflRecipientName === true,
 		companyRequired: settings.companyRequired === true,
 		hasFirearms: settings.hasFirearms || false,
 		hasAmmo: settings.hasAmmo || false,
@@ -179,39 +180,35 @@ const Block = () => {
 		errors[ `shipping_${ field }` ] = true;
 		return errors;
 	}, {} ), [ invalidAddressFields ] );
+	const shippingCountry = customerShippingAddress.country || '';
+	const shippingState = customerShippingAddress.state || '';
+	const destination = ammoDestination.resolve( shippingCountry, shippingState, Object.keys( settings.usStates ) );
+	// A restricted state can be known before a fresh address is complete.
+	// Never wait for shopper names that the dealer selection will supply.
+	const restrictedAmmo = settings.isAmmoOnly && settings.isAmmoEnabled &&
+		destination !== '' && settings.ammoRestrictedStates.includes( destination );
+	const storeSuppliesNames = settings.useGenericFflRecipientName && settings.isApiAvailable && settings.isConfigured &&
+		! prefersCollection && ! settings.isMixedCart && ( settings.hasFirearms || restrictedAmmo || ammoFflLocked );
 	const destinationReady = prefersCollection || ! editSettings.required || (
 		accountAddressReady && (
 			! destinationFresh || destinationEntry.isComplete(
 				customerShippingAddress,
 				editSettings,
 				validationErrors,
-				'shipping'
+				'shipping',
+				storeSuppliesNames
 			)
 		)
 	);
 
-	const shippingState = useSelect( ( select ) => {
-		return select( CART_STORE_KEY ).getCustomerData?.()?.shippingAddress?.state || '';
-	}, [] );
-	const shippingCountry = useSelect( ( select ) => {
-		return select( CART_STORE_KEY ).getCustomerData?.()?.shippingAddress?.country || '';
-	}, [] );
 	const recipient = getMapRecipient( selectedDealer );
 	const shippingName = recipient || {
 		first_name: customerShippingAddress.first_name || '',
 		last_name: customerShippingAddress.last_name || '',
 	};
 
-	const shippingDestination = ! prefersCollection && ( destinationReady || ammoFflLocked ) ? ammoDestination.resolve(
-		shippingCountry,
-		shippingState,
-		Object.keys( settings.usStates )
-	) : '';
-	const requiresFfl =
-		settings.isAmmoOnly &&
-		settings.isAmmoEnabled &&
-		shippingDestination !== '' &&
-		settings.ammoRestrictedStates.includes( shippingDestination );
+	const shippingDestination = ! prefersCollection && ( destinationReady || ammoFflLocked ) ? destination : '';
+	const requiresFfl = restrictedAmmo && shippingDestination !== '';
 
 	const fflStatusRef = useRef( { required: false, selected: false, isAmmoOnly: false } );
 
@@ -224,8 +221,8 @@ const Block = () => {
 	const isFflRequiredForDisplay =
 		( settings.hasFirearms && ! settings.isMixedCart ) ||
 		( settings.isAmmoOnly && settings.isAmmoEnabled && ammoFflLocked && !! selectedDealer );
-	const hasManagedRecipient = isFflRequiredForDisplay && !! recipient;
-	useEffect( () => {
+	const hasManagedRecipient = storeSuppliesNames || ( isFflRequiredForDisplay && !! recipient );
+	useLayoutEffect( () => {
 		document.body.classList.toggle( BODY_CLASS_FFL_REQUIRED, isFflRequiredForDisplay );
 		document.body.classList.toggle( BODY_CLASS_MANAGED_RECIPIENT, hasManagedRecipient );
 		return () => {

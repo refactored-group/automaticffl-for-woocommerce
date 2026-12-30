@@ -55,10 +55,14 @@
 		address = {},
 		config = {},
 		validation = null,
-		prefix = 'shipping'
+		prefix = 'shipping',
+		storeSuppliesNames = false
 	) => {
 		const required = requiredFor( config, address.country || '' );
 		return required.every( ( field ) => {
+			if ( storeSuppliesNames && ( field === 'first_name' || field === 'last_name' ) ) {
+				return true;
+			}
 			if ( ! String( address[ field ] || '' ).trim() ) {
 				return false;
 			}

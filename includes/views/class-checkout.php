@@ -13,6 +13,7 @@ use RefactoredGroup\AutomaticFFL\Helper\Config;
 use RefactoredGroup\AutomaticFFL\Helper\Cart_Analyzer;
 use RefactoredGroup\AutomaticFFL\Helper\Messages;
 use RefactoredGroup\AutomaticFFL\Helper\US_States;
+use RefactoredGroup\AutomaticFFL\Helper\Shipping_Recipient;
 
 /**
  * Class Checkout
@@ -554,8 +555,9 @@ class Checkout {
 	 * @return void
 	 */
 	private static function get_ammo_js( array $restricted_states ) {
-		$messages = Messages::get_all();
-		// Include the template.
+		$messages            = Messages::get_all();
+		$use_store_recipient = Shipping_Recipient::enabled_for_checkout();
+
 		include AFFL_TEMPLATES_PATH . 'checkout/ammo-state-selector-js.php';
 	}
 

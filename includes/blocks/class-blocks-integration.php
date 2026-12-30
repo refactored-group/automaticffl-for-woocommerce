@@ -16,6 +16,7 @@ use RefactoredGroup\AutomaticFFL\Helper\Messages;
 use RefactoredGroup\AutomaticFFL\Helper\Saved_Cart;
 use RefactoredGroup\AutomaticFFL\Helper\US_States;
 use RefactoredGroup\AutomaticFFL\Helper\Ammo_Destination_Edit;
+use RefactoredGroup\AutomaticFFL\Helper\Shipping_Recipient;
 use RefactoredGroup\AutomaticFFL\Views\Checkout;
 
 /**
@@ -195,12 +196,14 @@ class Blocks_Integration implements IntegrationInterface {
 		// Get item counts for save for later buttons (total quantity, not line items).
 		$ffl_count     = $analyzer->get_quantity_by_category( 'firearms' ) + $analyzer->get_quantity_by_category( 'ammo' );
 		$regular_count = $analyzer->get_quantity_by_category( 'regular' );
+		$is_ffl_cart   = $analyzer->has_ffl_products() && ! $analyzer->is_mixed_ffl_regular();
 
 		$this->script_data_cache = array(
 			// Cart state flags for frontend
-			'isFflCart'            => $analyzer->has_ffl_products() && ! $analyzer->is_mixed_ffl_regular(),
+			'isFflCart'            => $is_ffl_cart,
 			'hasFflProducts'       => $analyzer->has_ffl_products(),
 			'isMixedCart'          => $analyzer->is_mixed_ffl_regular(),
+			'useGenericFflRecipientName' => $is_ffl_cart && ! $analyzer->has_api_error() && Shipping_Recipient::enabled_for_checkout(),
 
 			// New fields for restrictions API
 			'hasFirearms'          => $analyzer->has_firearms(),
