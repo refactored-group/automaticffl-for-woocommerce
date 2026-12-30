@@ -17,12 +17,16 @@ defined( 'ABSPATH' ) || exit;
 	jQuery(document).ready(function($) {
 		var destinationResolver = window.AutomaticFflAmmoDestination;
 		var currentDealer = null;
+		var customerShipping = null;
+		var updatingDestination = false;
 		var fflFieldNames = [
 			'ffl_dealer_id',
 			'ffl_license_field',
 			'ffl_expiration_date',
 			'ffl_uuid',
-			'ffl_company_name'
+			'ffl_company_name',
+			'ffl_recipient_first_name',
+			'ffl_recipient_last_name'
 		];
 		// Open modal when "Find a Dealer" button is clicked
 		$('#automaticffl-select-dealer').click(function() {
@@ -143,6 +147,23 @@ defined( 'ABSPATH' ) || exit;
 			}
 		}
 
+		// Keep the shopper's address across replacements. The country and state
+		// belong to the new destination when the shopper clears an ammo dealer.
+		$(document.body).on('automaticffl_dealer_cleared', function() {
+			if (updatingDestination || !currentDealer) {
+				return;
+			}
+			currentDealer = null;
+			$(document.body).removeClass('automaticffl-managed-recipient');
+			fflFieldNames.forEach(function(field) {
+				setCheckoutFieldValue(field, field, '', false);
+			});
+			Object.keys(customerShipping).forEach(function(field) {
+				setCheckoutFieldValue(field, field, customerShipping[field], false);
+			});
+			customerShipping = null;
+		});
+
 		function synchronizeDealerToCheckout(dealer, triggerCheckoutUpdate) {
 			if (!dealer) {
 				ensureCanonicalFflFields();
@@ -153,11 +174,25 @@ defined( 'ABSPATH' ) || exit;
 			var $shippingLastName = getCheckoutField('shipping_last_name', 'shipping_last_name');
 			forceShipToDifferentAddress();
 
-			if ( ! ($shippingFirstName.val() || '').trim() ) {
-				setCheckoutFieldValue('shipping_first_name', 'shipping_first_name', $('#billing_first_name').val() || '', false);
+			var first = typeof dealer.firstName === 'string' ? dealer.firstName.trim() : '';
+			var last = typeof dealer.lastName === 'string' ? dealer.lastName.trim() : '';
+			var managed = !!(first && last);
+			if (!customerShipping) {
+				customerShipping = {};
+				['first_name', 'last_name', 'company', 'phone', 'address_1', 'address_2', 'city', 'postcode'].forEach(function(key) {
+					var field = 'shipping_' + key;
+					customerShipping[field] = getCheckoutField(field, field).val() || '';
+				});
+			} else if (!managed && $(document.body).hasClass('automaticffl-managed-recipient')) {
+				setCheckoutFieldValue('shipping_first_name', 'shipping_first_name', customerShipping.shipping_first_name, false);
+				setCheckoutFieldValue('shipping_last_name', 'shipping_last_name', customerShipping.shipping_last_name, false);
 			}
-			if ( ! ($shippingLastName.val() || '').trim() ) {
-				setCheckoutFieldValue('shipping_last_name', 'shipping_last_name', $('#billing_last_name').val() || '', false);
+			$(document.body).toggleClass('automaticffl-managed-recipient', managed);
+			if (managed || !($shippingFirstName.val() || '').trim()) {
+				setCheckoutFieldValue('shipping_first_name', 'shipping_first_name', managed ? first : $('#billing_first_name').val(), false);
+			}
+			if (managed || !($shippingLastName.val() || '').trim()) {
+				setCheckoutFieldValue('shipping_last_name', 'shipping_last_name', managed ? last : $('#billing_last_name').val(), false);
 			}
 
 			setCheckoutFieldValue('shipping_company', 'shipping_company', dealer.company || '', false);
@@ -169,7 +204,12 @@ defined( 'ABSPATH' ) || exit;
 			// Set state first so ammunition state-change listeners see the new
 			// dealer destination while the country control is updating.
 			setCheckoutFieldValue('shipping_state', 'shipping_state', dealerDestination.state, false);
-			setCheckoutFieldValue('shipping_country', 'shipping_country', dealerDestination.country, true);
+			updatingDestination = true;
+			try {
+				setCheckoutFieldValue('shipping_country', 'shipping_country', dealerDestination.country, true);
+			} finally {
+				updatingDestination = false;
+			}
 			// Country changes can replace WooCommerce's state control.
 			setCheckoutFieldValue('shipping_state', 'shipping_state', dealerDestination.state, false);
 			setCheckoutFieldValue('shipping_address_1', 'shipping_address_1', dealer.address1 || '', false);
@@ -183,6 +223,8 @@ defined( 'ABSPATH' ) || exit;
 			setCheckoutFieldValue('ffl_expiration_date', 'ffl_expiration_date', dealer.expirationDate || '', false);
 			setCheckoutFieldValue('ffl_uuid', 'ffl_uuid', dealer.uuid || '', false);
 			setCheckoutFieldValue('ffl_company_name', 'ffl_company_name', dealer.company || '', false);
+			setCheckoutFieldValue('ffl_recipient_first_name', 'ffl_recipient_first_name', first, false);
+			setCheckoutFieldValue('ffl_recipient_last_name', 'ffl_recipient_last_name', last, false);
 
 			if (triggerCheckoutUpdate) {
 				$('body').trigger('update_checkout');
@@ -214,7 +256,11 @@ defined( 'ABSPATH' ) || exit;
 			var firstName = getCheckoutField('shipping_first_name', 'shipping_first_name').val() || '';
 			var lastName = getCheckoutField('shipping_last_name', 'shipping_last_name').val() || '';
 			$cardTemplate.find('.customer-name').text(firstName + ' ' + lastName);
-			$cardTemplate.find('.dealer-name').text(dealer.company || '');
+			if (dealer.company) {
+				$cardTemplate.find('.dealer-name').text(dealer.company);
+			} else {
+				$cardTemplate.find('.dealer-name').remove();
+			}
 			$cardTemplate.find('.dealer-address').text(formattedAddress);
 			$cardTemplate.find('.dealer-phone-formatted').text(formattedPhone);
 			$cardTemplate.find('a').attr('href', 'tel:' + (dealer.phone || ''));
@@ -252,14 +298,6 @@ defined( 'ABSPATH' ) || exit;
 				}
 				currentDealer = dealer;
 
-				// Map iframe dealer fields to WooCommerce shipping fields.
-				// shipping_first_name / shipping_last_name are left as-is when
-				// the customer already typed something there. When they're
-				// empty (common: a guest who hasn't visited the shipping form
-				// yet because the dealer modal opened first), copy from
-				// billing_first_name / billing_last_name so the order has a
-				// shipping name and the server-side validator doesn't block
-				// checkout with no obvious field for the customer to fix.
 				synchronizeDealerToCheckout(dealer, true);
 
 				renderDealerSelection(dealer);
@@ -277,6 +315,12 @@ defined( 'ABSPATH' ) || exit;
 
 		// Update the dealer card name live when the customer edits the name fields.
 		$(document.body).on('input', '#shipping_first_name, #shipping_last_name', function() {
+			if ($(document.body).hasClass('automaticffl-managed-recipient')) {
+				return;
+			}
+			if (customerShipping) {
+				customerShipping[this.name] = $(this).val() || '';
+			}
 			var $card = $('#automaticffl-dealer-selected .customer-name');
 			if ($card.length) {
 				var firstName = $('#shipping_first_name').val() || '';

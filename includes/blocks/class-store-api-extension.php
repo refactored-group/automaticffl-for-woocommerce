@@ -17,6 +17,7 @@ use RefactoredGroup\AutomaticFFL\Helper\Config;
 use RefactoredGroup\AutomaticFFL\Helper\Cart_Analyzer;
 use RefactoredGroup\AutomaticFFL\Helper\Saved_Cart;
 use RefactoredGroup\AutomaticFFL\Helper\US_States;
+use RefactoredGroup\AutomaticFFL\Helper\Shipping_Recipient;
 use RefactoredGroup\AutomaticFFL\Helper\Ammo_Destination_Edit;
 
 /**
@@ -34,6 +35,9 @@ class Store_Api_Extension {
 	 * @var string
 	 */
 	const NAMESPACE = 'automaticffl';
+
+	// Processed-order validation must distinguish an omitted company from an incomplete draft.
+	const DEALER_AS_RECIPIENT = '_ffl_dealer_as_recipient';
 
 	/**
 	 * Schema instance.
@@ -284,6 +288,8 @@ class Store_Api_Extension {
 			'fflExpirationDate' => '',
 			'fflUuid'           => '',
 			'fflCompanyName'    => '',
+			'fflRecipientFirstName' => '',
+			'fflRecipientLastName'  => '',
 			'fflDealerAddress1' => '',
 			'fflDealerAddress2' => '',
 			'fflDealerCity'     => '',
@@ -331,6 +337,20 @@ class Store_Api_Extension {
 			),
 			'fflCompanyName'    => array(
 				'description' => __( 'FFL dealer company name.', 'automaticffl-for-wc' ),
+				'type'        => 'string',
+				'context'     => array( 'view', 'edit' ),
+				'readonly'    => false,
+				'optional'    => true,
+			),
+			'fflRecipientFirstName' => array(
+				'description' => __( 'Resolved FFL shipping first name.', 'automaticffl-for-wc' ),
+				'type'        => 'string',
+				'context'     => array( 'view', 'edit' ),
+				'readonly'    => false,
+				'optional'    => true,
+			),
+			'fflRecipientLastName' => array(
+				'description' => __( 'Resolved FFL shipping last name.', 'automaticffl-for-wc' ),
 				'type'        => 'string',
 				'context'     => array( 'view', 'edit' ),
 				'readonly'    => false,
@@ -404,16 +424,21 @@ class Store_Api_Extension {
 			: array();
 		$is_final_post = is_callable( array( $request, 'get_method' ) ) && 'POST' === strtoupper( (string) $request->get_method() );
 
+		$recipient = Shipping_Recipient::from_selection( $ffl_data, true );
+		$complete_selection = $this->has_complete_current_selection( $order, $ffl_data, $recipient );
 		if ( $is_final_post ) {
-			$this->validate_final_request( $order, $ffl_data, $has_ffl_data );
+			$this->validate_final_request( $order, $ffl_data, $complete_selection );
 		}
 
 		if ( ! $has_ffl_data ) {
 			return;
 		}
 
-		if ( Ammo_Destination_Edit::is_eligible() && array_key_exists( 'fflLicense', $ffl_data ) && empty( $ffl_data['fflLicense'] ) ) {
-			foreach ( array( '_ffl_dealer_id', '_ffl_license_field', '_ffl_expiration_date', '_ffl_uuid' ) as $meta_key ) {
+		// A dealer reset sends explicit empty fields. An unrelated partial draft
+		// update can omit the extension and must leave the current order alone.
+		if ( isset( $ffl_data['fflLicense'] ) && '' === $ffl_data['fflLicense']
+			&& ( Ammo_Destination_Edit::is_eligible() || isset( $ffl_data['fflRecipientFirstName'], $ffl_data['fflRecipientLastName'] ) ) ) {
+			foreach ( array( '_ffl_dealer_id', '_ffl_license_field', '_ffl_expiration_date', '_ffl_uuid', self::DEALER_AS_RECIPIENT ) as $meta_key ) {
 				$order->delete_meta_data( $meta_key );
 			}
 		}
@@ -422,7 +447,6 @@ class Store_Api_Extension {
 		if ( '' !== $ffl_license ) {
 			$expiration_date            = $this->get_extension_value( $ffl_data, 'fflExpirationDate' );
 			$uuid                       = $this->get_extension_value( $ffl_data, 'fflUuid' );
-			$complete_selection         = $this->has_complete_current_selection( $order, $ffl_data );
 			$previous_complete_selection = $this->order_has_complete_selection( $order );
 			$note_changed                = ! $previous_complete_selection
 				|| $ffl_license !== (string) $order->get_meta( '_ffl_license_field' )
@@ -453,7 +477,12 @@ class Store_Api_Extension {
 				}
 			}
 
-			$this->set_order_shipping_from_ffl_data( $order, $ffl_data );
+			if ( $complete_selection && $recipient && '' === $recipient['company'] ) {
+				$order->update_meta_data( self::DEALER_AS_RECIPIENT, 'yes' );
+			} else {
+				$order->delete_meta_data( self::DEALER_AS_RECIPIENT );
+			}
+			$this->set_order_shipping_from_ffl_data( $order, $ffl_data, $recipient );
 
 			$order->save();
 
@@ -471,11 +500,11 @@ class Store_Api_Extension {
 	 *
 	 * @param \WC_Order $order        Draft order.
 	 * @param array     $ffl_data     Current request extension data.
-	 * @param bool      $has_ffl_data Whether the current request included the extension.
+	 * @param bool      $complete_selection Whether the current request supplied a complete dealer.
 	 * @return void
 	 * @throws \Automattic\WooCommerce\StoreApi\Exceptions\RouteException Invalid cart or dealer data.
 	 */
-	private function validate_final_request( $order, array $ffl_data, $has_ffl_data ) {
+	private function validate_final_request( $order, array $ffl_data, $complete_selection ) {
 		$analyzer = new Cart_Analyzer();
 		if ( $analyzer->has_api_error() ) {
 			return;
@@ -484,7 +513,7 @@ class Store_Api_Extension {
 		$this->validate_mixed_cart( $order, $analyzer );
 
 		$current_selection_started = false;
-		foreach ( array( 'fflDealerId', 'fflLicense', 'fflCompanyName', 'fflExpirationDate', 'fflUuid' ) as $field ) {
+		foreach ( array( 'fflDealerId', 'fflLicense', 'fflCompanyName', 'fflRecipientFirstName', 'fflRecipientLastName', 'fflExpirationDate', 'fflUuid' ) as $field ) {
 			if ( '' !== $this->get_extension_value( $ffl_data, $field ) ) {
 				$current_selection_started = true;
 				break;
@@ -505,7 +534,7 @@ class Store_Api_Extension {
 			}
 		}
 
-		if ( $requires_dealer && ( ! $has_ffl_data || ! $this->has_complete_current_selection( $order, $ffl_data ) ) ) {
+		if ( $requires_dealer && ! $complete_selection ) {
 			throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
 				'ffl_dealer_required',
 				__( 'Please select a complete FFL dealer for this order.', 'automaticffl-for-wc' ),
@@ -520,31 +549,35 @@ class Store_Api_Extension {
 	 * @since 1.0.22
 	 *
 	 * @param \WC_Order $order    Order object.
-	 * @param array     $ffl_data Automatic FFL extension data.
+	 * @param array      $ffl_data Automatic FFL extension data.
+	 * @param array|null $recipient Resolved shipping override or empty for customer names.
 	 * @return void
 	 */
-	private function set_order_shipping_from_ffl_data( $order, array $ffl_data ) {
+	private function set_order_shipping_from_ffl_data( $order, array $ffl_data, $recipient ) {
 		$company = $this->get_extension_value( $ffl_data, 'fflCompanyName' );
 		if ( '' !== $company ) {
 			$order->set_shipping_company( $company );
 		}
 
-		if ( ! $this->has_dealer_address_data( $ffl_data ) ) {
+		if ( null === $recipient || ! $this->has_dealer_address_data( $ffl_data ) ) {
 			return;
 		}
 
-		$shipping_first_name = $order->get_shipping_first_name();
-		if ( '' === $shipping_first_name ) {
-			$shipping_first_name = $order->get_billing_first_name();
+		if ( $recipient ) {
+			$order->set_shipping_first_name( $recipient['first_name'] );
+			$order->set_shipping_last_name( $recipient['last_name'] );
+			// Blocks validates the native order before firing the processed hook.
+			if ( '' === $company && 'required' === get_option( 'woocommerce_checkout_company_field' ) ) {
+				$company = $recipient['first_name'] . ' ' . $recipient['last_name'];
+			}
+		} else {
+			if ( '' === $order->get_shipping_first_name() ) {
+				$order->set_shipping_first_name( $order->get_billing_first_name() );
+			}
+			if ( '' === $order->get_shipping_last_name() ) {
+				$order->set_shipping_last_name( $order->get_billing_last_name() );
+			}
 		}
-
-		$shipping_last_name = $order->get_shipping_last_name();
-		if ( '' === $shipping_last_name ) {
-			$shipping_last_name = $order->get_billing_last_name();
-		}
-
-		$order->set_shipping_first_name( $shipping_first_name );
-		$order->set_shipping_last_name( $shipping_last_name );
 		$order->set_shipping_company( $company );
 		$order->set_shipping_address_1( $this->get_extension_value( $ffl_data, 'fflDealerAddress1' ) );
 		$order->set_shipping_address_2( $this->get_extension_value( $ffl_data, 'fflDealerAddress2' ) );
@@ -570,7 +603,6 @@ class Store_Api_Extension {
 	 */
 	private function has_dealer_address_data( array $ffl_data ) {
 		$keys = array(
-			'fflCompanyName',
 			'fflDealerAddress1',
 			'fflDealerCity',
 			'fflDealerPostcode',
@@ -597,14 +629,19 @@ class Store_Api_Extension {
 	 * @since 1.0.35
 	 *
 	 * @param \WC_Order $order    Draft order before extension mutation.
-	 * @param array     $ffl_data Current request extension data.
+	 * @param array      $ffl_data Current request extension data.
+	 * @param array|null $recipient Resolved override, empty for customer names, null if invalid.
 	 * @return bool
 	 */
-	private function has_complete_current_selection( $order, array $ffl_data ) {
-		if ( 0 >= absint( $this->get_extension_value( $ffl_data, 'fflDealerId' ) )
+	private function has_complete_current_selection( $order, array $ffl_data, $recipient ) {
+		if ( null === $recipient || 0 >= absint( $this->get_extension_value( $ffl_data, 'fflDealerId' ) )
 			|| '' === $this->get_extension_value( $ffl_data, 'fflLicense' )
 			|| ! $this->has_dealer_address_data( $ffl_data ) ) {
 			return false;
+		}
+
+		if ( $recipient ) {
+			return true;
 		}
 
 		$first_name = $this->get_order_address_value( $order, 'shipping', 'first_name' );
@@ -633,7 +670,12 @@ class Store_Api_Extension {
 			return false;
 		}
 
-		foreach ( array( 'company', 'address_1', 'city', 'postcode', 'country' ) as $field ) {
+		$dealer_as_recipient = 'yes' === $order->get_meta( self::DEALER_AS_RECIPIENT );
+		if ( ! $dealer_as_recipient && '' === $this->get_order_address_value( $order, 'shipping', 'company' ) ) {
+			return false;
+		}
+
+		foreach ( array( 'address_1', 'city', 'postcode', 'country' ) as $field ) {
 			if ( '' === $this->get_order_address_value( $order, 'shipping', $field ) ) {
 				return false;
 			}
@@ -647,6 +689,9 @@ class Store_Api_Extension {
 
 		$first_name = $this->get_order_address_value( $order, 'shipping', 'first_name' );
 		$last_name  = $this->get_order_address_value( $order, 'shipping', 'last_name' );
+		if ( $dealer_as_recipient ) {
+			return '' !== $first_name && '' !== $last_name;
+		}
 		if ( '' === $first_name ) {
 			$first_name = $this->get_order_address_value( $order, 'billing', 'first_name' );
 		}
@@ -778,6 +823,13 @@ class Store_Api_Extension {
 	 * @return void
 	 */
 	public function validate_order( $order ) {
+		// Native required-company validation has finished. Remove the temporary
+		// duplicate before payment, including when classification is unavailable.
+		if ( 'yes' === $order->get_meta( self::DEALER_AS_RECIPIENT ) && '' !== $order->get_shipping_company() ) {
+			$order->set_shipping_company( '' );
+			$order->save();
+		}
+
 		$analyzer = new Cart_Analyzer();
 
 		// If API is unavailable, skip validation and allow normal checkout.

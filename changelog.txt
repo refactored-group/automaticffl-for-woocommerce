@@ -1,5 +1,9 @@
 *** Automatic FFL for WooCommerce ***
 
+2026-12-30 - Version 1.0.36
+* Added the option to use the selected dealer or a fixed recipient on FFL shipments in Classic and Checkout Blocks
+* Kept customer billing and saved shipping separate when selecting, replacing or clearing a dealer
+
 2026-11-12 - Version 1.0.35
 * Registered Classic dealer fields as native checkout data and synchronized one current selection into the submitted checkout form for builder and gateway compatibility
 * Validated and saved complete current dealer metadata and shipping from WooCommerce checkout data before payment without relying on the original browser request

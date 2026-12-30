@@ -232,6 +232,7 @@ class Blocks_Integration implements IntegrationInterface {
 			'allowedOrigins'       => Config::get_iframe_allowed_origins(),
 			'userName'             => $user_name,
 			'isConfigured'         => ! empty( $iframe_url ),
+			'companyRequired'      => 'required' === get_option( 'woocommerce_checkout_company_field' ),
 
 			// Centralized messages for consistency with classic checkout
 			'i18n'                 => Messages::get_all(),

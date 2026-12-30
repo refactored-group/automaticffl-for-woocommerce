@@ -16,7 +16,7 @@ include 'templates/checkout/ffl-map-js.php';
 const script = [...scriptMarkup.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
 
 function fieldSet(prefix) {
-  return ['dealer_id', 'license_field', 'expiration_date', 'uuid', 'company_name']
+  return ['dealer_id', 'license_field', 'expiration_date', 'uuid', 'company_name', 'recipient_first_name', 'recipient_last_name']
     .map(field => `<input id="${prefix}ffl_${field}" name="ffl_${field}" value="">`).join('');
 }
 
@@ -84,6 +84,33 @@ function assertCanonical($, expected) {
     assertCanonical($, {
       ffl_dealer_id: 84, ffl_license_field: 'CO-second', ffl_company_name: 'Second Dealer',
       ffl_uuid: '', shipping_address_1: '84 Second Street', shipping_state: 'CO',
+    });
+    const managed = { ...replacement, firstName: ' North ', lastName: 'Valley Outfitters', company: '' };
+    const select = value => w.dispatchEvent(new w.MessageEvent('message', {
+      origin: 'http://localhost:9090', data: { type: 'dealerUpdate', value },
+    }));
+    select(managed);
+    $('#real-checkout [name^="ffl_"], #real-checkout [name^="shipping_"]').remove();
+    $(w.document.body).trigger('updated_checkout');
+    assertCanonical($, {
+      ffl_recipient_first_name: 'North', ffl_recipient_last_name: 'Valley Outfitters',
+      shipping_first_name: 'North', shipping_last_name: 'Valley Outfitters',
+      shipping_company: '', ffl_company_name: '', billing_first_name: 'Alex',
+    });
+    assert.equal($('#automaticffl-dealer-selected .customer-name').text(), 'North Valley Outfitters');
+    assert.equal($('#automaticffl-dealer-selected .dealer-name').length, 0);
+    select({ ...managed, firstName: 'Summit', lastName: 'Supply' });
+    assertCanonical($, { shipping_first_name: 'Summit', ffl_recipient_last_name: 'Supply' });
+    select({ ...managed, firstName: 'FFL', lastName: 'Receiving', company: 'Second Dealer - CO-second' });
+    assertCanonical($, {
+      shipping_first_name: 'FFL', shipping_last_name: 'Receiving', shipping_company: 'Second Dealer - CO-second',
+      ffl_company_name: 'Second Dealer - CO-second', billing_first_name: 'Alex',
+    });
+    assert.equal($('#automaticffl-dealer-selected .dealer-name').text(), 'Second Dealer - CO-second');
+    select(first);
+    assertCanonical($, {
+      ffl_recipient_first_name: '', ffl_recipient_last_name: '', shipping_first_name: 'Alex',
+      shipping_last_name: 'Shopper', shipping_company: 'First Dealer',
     });
     console.log('PASS Classic modular forms: selection, replacement, payment switching, and checkout refresh submit one current dealer');
   } finally {

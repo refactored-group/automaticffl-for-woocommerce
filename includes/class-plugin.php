@@ -22,6 +22,7 @@ use RefactoredGroup\AutomaticFFL\Api\Order_Attribution;
 use RefactoredGroup\AutomaticFFL\Blocks\Blocks_Integration;
 use RefactoredGroup\AutomaticFFL\Blocks\Store_Api_Extension;
 use RefactoredGroup\AutomaticFFL\Helper\US_States;
+use RefactoredGroup\AutomaticFFL\Helper\Shipping_Recipient;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -51,6 +52,16 @@ class Plugin {
 		'postcode',
 		'country',
 		'phone',
+	);
+
+	const FFL_SELECTION_FIELDS = array(
+		'ffl_dealer_id',
+		'ffl_license_field',
+		'ffl_expiration_date',
+		'ffl_uuid',
+		'ffl_company_name',
+		'ffl_recipient_first_name',
+		'ffl_recipient_last_name',
 	);
 
 	/**
@@ -283,20 +294,17 @@ class Plugin {
 			return $data;
 		}
 
-		$selection_fields = array(
-			'ffl_dealer_id',
-			'ffl_license_field',
-			'ffl_expiration_date',
-			'ffl_uuid',
-			'ffl_company_name',
-		);
 		$has_current_selection = false;
 
-		foreach ( $selection_fields as $field ) {
-			$value = self::get_posted_checkout_field_value( $field );
-			if ( '' === $value && array_key_exists( $field, $data ) ) {
-				$value = self::sanitize_checkout_value( $data[ $field ] );
+		foreach ( self::FFL_SELECTION_FIELDS as $field ) {
+			// An explicit blank clears any previous selection, including company.
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce verifies the checkout nonce.
+			$source = array_key_exists( $field, $_POST ) ? $_POST : $data;
+			if ( ! isset( $source[ $field ] ) || ! is_scalar( $source[ $field ] ) ) {
+				unset( $data[ $field ] );
+				continue;
 			}
+			$value = self::get_supplied_checkout_field_value( $source, $field );
 			$data[ $field ] = $value;
 			if ( '' !== $value ) {
 				$has_current_selection = true;
@@ -318,7 +326,12 @@ class Plugin {
 		if ( '' === $data['shipping_last_name'] ) {
 			$data['shipping_last_name'] = self::get_checkout_field_value( $data, 'billing_last_name' );
 		}
-		if ( '' !== $data['ffl_company_name'] ) {
+		$recipient = Shipping_Recipient::from_selection( $data );
+		if ( $recipient ) {
+			$data['shipping_first_name'] = $recipient['first_name'];
+			$data['shipping_last_name']  = $recipient['last_name'];
+			$data['shipping_company']    = $recipient['company'];
+		} elseif ( ! empty( $data['ffl_company_name'] ) ) {
 			$data['shipping_company'] = $data['ffl_company_name'];
 		}
 
@@ -360,7 +373,7 @@ class Plugin {
 		}
 
 		$current_selection_started = false;
-		foreach ( array( 'ffl_dealer_id', 'ffl_license_field', 'ffl_company_name', 'ffl_expiration_date', 'ffl_uuid' ) as $field ) {
+		foreach ( self::FFL_SELECTION_FIELDS as $field ) {
 			if ( '' !== self::get_supplied_checkout_field_value( $data, $field ) ) {
 				$current_selection_started = true;
 				break;
@@ -383,13 +396,13 @@ class Plugin {
 		$dealer_id = self::get_supplied_checkout_field_value( $data, 'ffl_dealer_id' );
 		$required  = array(
 			'ffl_license_field',
-			'ffl_company_name',
 			'shipping_address_1',
 			'shipping_city',
 			'shipping_postcode',
 			'shipping_country',
 		);
-		$complete  = 0 < absint( $dealer_id );
+		$recipient = Shipping_Recipient::from_selection( $data );
+		$complete  = 0 < absint( $dealer_id ) && null !== $recipient;
 
 		foreach ( $required as $field ) {
 			if ( '' === self::get_supplied_checkout_field_value( $data, $field ) ) {
@@ -405,7 +418,7 @@ class Plugin {
 		if ( '' === $last_name ) {
 			$last_name = self::get_supplied_checkout_field_value( $data, 'billing_last_name' );
 		}
-		if ( '' === $first_name || '' === $last_name ) {
+		if ( ! $recipient && ( '' === $first_name || '' === $last_name ) ) {
 			$complete = false;
 		}
 
@@ -415,6 +428,11 @@ class Plugin {
 			if ( ! empty( $address_fields['shipping_state']['required'] ) && '' === self::get_supplied_checkout_field_value( $data, 'shipping_state' ) ) {
 				$complete = false;
 			}
+		}
+
+		if ( $complete && $recipient && '' === $recipient['company'] ) {
+			// The dealer is already the addressee. Keep billing validation intact.
+			$errors->remove( 'shipping_company_required' );
 		}
 
 		if ( ! $complete ) {
@@ -1087,6 +1105,12 @@ class Plugin {
 			'postcode'   => self::get_supplied_checkout_field_value( $data, 'shipping_postcode' ),
 			'phone'      => self::get_supplied_checkout_field_value( $data, 'shipping_phone' ),
 		);
+
+		// Delayed gateways can recreate shipping from billing after normalization.
+		$recipient = Shipping_Recipient::from_selection( $data );
+		if ( $recipient ) {
+			$shipping_values = array_replace( $shipping_values, $recipient );
+		}
 
 		foreach ( $shipping_values as $field => $value ) {
 			$setter = 'set_shipping_' . $field;

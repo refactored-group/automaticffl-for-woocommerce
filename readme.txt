@@ -2,7 +2,7 @@
 Contributors: refactoredgroup
 Tags: woocommerce, ffl, firearms, ammunition, checkout
 Tested up to: 7.2
-Stable tag: 1.0.35
+Stable tag: 1.0.36
 Requires PHP: 7.0
 Requires at least: 5.6
 License: GPLv3
@@ -96,6 +96,9 @@ Yes. Automatic FFL is also available as a BigCommerce app and Magento extension.
 8. Allow us to automatically enable new Type 1 & 2 FFL dealers or take full control.
 
 == Changelog ==
+
+= 1.0.36 =
+* Added the Automatic FFL store setting “Use a custom shipping recipient” for Classic and Checkout Blocks. Leave both names blank to ship to the dealer by name or enter both for a fixed recipient. Customer naming remains the default.
 
 = 1.0.35 =
 * Registers Classic dealer fields as native checkout data and synchronizes one current selection for builder and gateway compatibility.

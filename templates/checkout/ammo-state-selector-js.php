@@ -158,6 +158,8 @@ jQuery(document).ready(function($) {
 		$('#ffl_expiration_date').val('');
 		$('#ffl_uuid').val('');
 		$('#ffl_company_name').val('');
+		$('#ffl_recipient_first_name, #ffl_recipient_last_name').val('');
+		$(document.body).trigger('automaticffl_dealer_cleared');
 		$('#automaticffl-dealer-selected').empty().removeClass('automaticffl-dealer-selected');
 		$('#automaticffl-select-dealer').text('<?php echo esc_js( __( 'Find a Dealer', 'automaticffl-for-wc' ) ); ?>');
 		pickedDealerState = '';

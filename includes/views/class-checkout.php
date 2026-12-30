@@ -285,6 +285,18 @@ class Checkout {
 						'label'    => __( 'FFL Company Name', 'automaticffl-for-wc' ),
 						'required' => false,
 					),
+					'ffl_recipient_first_name' => array(
+						'type'     => 'hidden',
+						'class'    => array( 'hidden' ),
+						'label'    => __( 'FFL recipient first name', 'automaticffl-for-wc' ),
+						'required' => false,
+					),
+					'ffl_recipient_last_name' => array(
+						'type'     => 'hidden',
+						'class'    => array( 'hidden' ),
+						'label'    => __( 'FFL recipient last name', 'automaticffl-for-wc' ),
+						'required' => false,
+					),
 				)
 			);
 			// Only replace shipping_phone with hidden "Dealer Phone" for firearms carts.

@@ -3,8 +3,8 @@
  *
  * Renders inside the WooCommerce shipping address inner-block as a
  * forced child block. Returns null for non-FFL carts. On dealer pick
- * it overwrites shipping with the dealer's address (preserving the
- * customer's first/last name), restores the customer's original
+ * it uses the map's resolved shipping recipient when present,
+ * otherwise keeps customer names. It restores the customer's original
  * address as billing if "use shipping as billing" was on, and adds a
  * body class that drives the CSS rules hiding non-name shipping fields.
  */
@@ -30,6 +30,11 @@ let persistedCustomerAddress = null;
 let persistedAmmoDestinationEdit = destinationEntry.createEditState();
 
 const BODY_CLASS_FFL_REQUIRED = 'automaticffl-ffl-required';
+const BODY_CLASS_MANAGED_RECIPIENT = 'automaticffl-managed-recipient';
+
+const cleanName = ( name ) => typeof name === 'string' ? name.trim() : '';
+const getRecipient = ( first, last ) => first && last ? { first_name: first, last_name: last } : null;
+const getMapRecipient = ( dealer ) => getRecipient( cleanName( dealer?.firstName ), cleanName( dealer?.lastName ) );
 
 const getDealerExtensionData = ( dealer = {} ) => ( {
 	fflDealerId: dealer.id ? String( dealer.id ) : '',
@@ -37,6 +42,8 @@ const getDealerExtensionData = ( dealer = {} ) => ( {
 	fflExpirationDate: dealer.expirationDate || '',
 	fflUuid: dealer.uuid || '',
 	fflCompanyName: dealer.company || '',
+	fflRecipientFirstName: cleanName( dealer.firstName ),
+	fflRecipientLastName: cleanName( dealer.lastName ),
 	fflDealerAddress1: dealer.address1 || '',
 	fflDealerAddress2: dealer.address2 || '',
 	fflDealerCity: dealer.city || '',
@@ -45,6 +52,27 @@ const getDealerExtensionData = ( dealer = {} ) => ( {
 	fflDealerCountry: dealer.countryCode || '',
 	fflDealerPhone: dealer.phone || '',
 } );
+
+// Use the same destination on selection and when Woo copies billing over shipping.
+const getDealerShipping = ( dealer, companyRequired ) => {
+	const destination = ammoDestination.toWooCommerce(
+		dealer.fflDealerCountry || 'US',
+		dealer.fflDealerState || ''
+	);
+	const recipient = getRecipient( dealer.fflRecipientFirstName, dealer.fflRecipientLastName );
+	return {
+		...recipient,
+		company: dealer.fflCompanyName || ( companyRequired && recipient
+			? `${ recipient.first_name } ${ recipient.last_name }` : '' ),
+		address_1: dealer.fflDealerAddress1 || '',
+		address_2: dealer.fflDealerAddress2 || '',
+		city: dealer.fflDealerCity || '',
+		state: destination.state,
+		postcode: dealer.fflDealerPostcode || '',
+		country: destination.country,
+		phone: dealer.fflDealerPhone || '',
+	};
+};
 
 const getSettings = () => {
 	let settings = getSetting( 'automaticffl_data', null );
@@ -63,6 +91,7 @@ const getSettings = () => {
 		allowedOrigins: settings.allowedOrigins || [],
 		userName: settings.userName || { first_name: '', last_name: '' },
 		isConfigured: settings.isConfigured || false,
+		companyRequired: settings.companyRequired === true,
 		hasFirearms: settings.hasFirearms || false,
 		hasAmmo: settings.hasAmmo || false,
 		isAmmoOnly: settings.isAmmoOnly || false,
@@ -167,16 +196,11 @@ const Block = () => {
 	const shippingCountry = useSelect( ( select ) => {
 		return select( CART_STORE_KEY ).getCustomerData?.()?.shippingAddress?.country || '';
 	}, [] );
-	const shippingFirstName = useSelect( ( select ) => {
-		return select( CART_STORE_KEY ).getCustomerData?.()?.shippingAddress?.first_name || '';
-	}, [] );
-	const shippingLastName = useSelect( ( select ) => {
-		return select( CART_STORE_KEY ).getCustomerData?.()?.shippingAddress?.last_name || '';
-	}, [] );
-	const shippingName = useMemo(
-		() => ( { first_name: shippingFirstName, last_name: shippingLastName } ),
-		[ shippingFirstName, shippingLastName ]
-	);
+	const recipient = getMapRecipient( selectedDealer );
+	const shippingName = recipient || {
+		first_name: customerShippingAddress.first_name || '',
+		last_name: customerShippingAddress.last_name || '',
+	};
 
 	const shippingDestination = ! prefersCollection && ( destinationReady || ammoFflLocked ) ? ammoDestination.resolve(
 		shippingCountry,
@@ -200,16 +224,14 @@ const Block = () => {
 	const isFflRequiredForDisplay =
 		( settings.hasFirearms && ! settings.isMixedCart ) ||
 		( settings.isAmmoOnly && settings.isAmmoEnabled && ammoFflLocked && !! selectedDealer );
+	const hasManagedRecipient = isFflRequiredForDisplay && !! recipient;
 	useEffect( () => {
-		if ( isFflRequiredForDisplay ) {
-			document.body.classList.add( BODY_CLASS_FFL_REQUIRED );
-		} else {
-			document.body.classList.remove( BODY_CLASS_FFL_REQUIRED );
-		}
+		document.body.classList.toggle( BODY_CLASS_FFL_REQUIRED, isFflRequiredForDisplay );
+		document.body.classList.toggle( BODY_CLASS_MANAGED_RECIPIENT, hasManagedRecipient );
 		return () => {
-			document.body.classList.remove( BODY_CLASS_FFL_REQUIRED );
+			document.body.classList.remove( BODY_CLASS_FFL_REQUIRED, BODY_CLASS_MANAGED_RECIPIENT );
 		};
-	}, [ isFflRequiredForDisplay ] );
+	}, [ isFflRequiredForDisplay, hasManagedRecipient ] );
 
 	/**
 	 * Set extension data for the Store API checkout request.
@@ -278,6 +300,10 @@ const Block = () => {
 		persistedAmmoDestinationEdit.fresh = true;
 		persistedAmmoDestinationEdit.ready = false;
 		setDestinationFresh( true );
+		// Native Edit preserves names. Restore the shopper's before dropping the snapshot.
+		const editAddress = getMapRecipient( selectedDealerRef.current ) && persistedCustomerAddress
+			? { ...customerShippingAddress, first_name: persistedCustomerAddress.first_name, last_name: persistedCustomerAddress.last_name }
+			: customerShippingAddress;
 		persistedDealer = null;
 		persistedAmmoFflLocked = false;
 		persistedCustomerAddress = null;
@@ -287,7 +313,7 @@ const Block = () => {
 		setExtensionData( 'automaticffl', getDealerExtensionData() );
 		setShippingAddress(
 			destinationEntry.blankForEdit(
-				customerShippingAddress,
+				editAddress,
 				editSettings.physicalFields || []
 			)
 		);
@@ -365,26 +391,13 @@ const Block = () => {
 				return;
 			}
 			// Read current extension data so dealer changes/clears take effect immediately.
-			const dealerDestination = ammoDestination.toWooCommerce(
-				dealer.fflDealerCountry || 'US',
-				dealer.fflDealerState || ''
-			);
-			const destination = {
-				company: dealer.fflCompanyName || '',
-				address_1: dealer.fflDealerAddress1 || '',
-				address_2: dealer.fflDealerAddress2 || '',
-				city: dealer.fflDealerCity || '',
-				state: dealerDestination.state,
-				postcode: dealer.fflDealerPostcode || '',
-				country: dealerDestination.country,
-				phone: dealer.fflDealerPhone || '',
-			};
+			const destination = getDealerShipping( dealer, settings.companyRequired );
 			if ( Object.keys( destination ).some( ( key ) => ( shippingAddress[ key ] || '' ) !== destination[ key ] ) ) {
-				// Partial updates preserve recipient names and additional shipping fields.
+				// Leave customer-managed names and additional fields alone.
 				setShippingAddress( destination );
 			}
 		} );
-	}, [ settings.hasFirearms, settings.isMixedCart, settings.isAmmoOnly, settings.isAmmoEnabled, settings.ammoRestrictedStates, settings.usStates, setShippingAddress ] );
+	}, [ settings.hasFirearms, settings.isMixedCart, settings.isAmmoOnly, settings.isAmmoEnabled, settings.ammoRestrictedStates, settings.usStates, settings.companyRequired, setShippingAddress ] );
 
 	const handleDealerSelect = useCallback(
 		( dealer ) => {
@@ -403,6 +416,7 @@ const Block = () => {
 				country: currentShipping.country || 'US',
 				phone: currentShipping.phone || '',
 			};
+			const personalNames = getMapRecipient( selectedDealerRef.current ) ? customerAddress : currentShipping;
 			persistedCustomerAddress = customerAddress;
 
 			// Store subscribers can render the new shipping address before React
@@ -415,31 +429,20 @@ const Block = () => {
 				setAmmoFflLocked( true );
 			}
 
-			setExtensionData( 'automaticffl', getDealerExtensionData( dealer ) );
-			const dealerDestination = ammoDestination.toWooCommerce(
-				dealer.countryCode || 'US',
-				dealer.stateOrProvinceCode || ''
-			);
-
-			setShippingAddress( {
-				first_name: currentShipping.first_name || '',
-				last_name: currentShipping.last_name || '',
-				company: dealer.company || '',
-				address_1: dealer.address1 || '',
-				address_2: dealer.address2 || '',
-				city: dealer.city || '',
-				state: dealerDestination.state,
-				postcode: dealer.postalCode || '',
-				country: dealerDestination.country,
-				phone: dealer.phone || '',
-			} );
-
+			const extension = getDealerExtensionData( dealer );
 			restoreCustomerBillingIfNeeded( customerAddress );
+			setExtensionData( 'automaticffl', extension );
+			setShippingAddress( {
+				first_name: personalNames.first_name || '',
+				last_name: personalNames.last_name || '',
+				...getDealerShipping( extension, settings.companyRequired ),
+			} );
 		},
 		[
 			setExtensionData,
 			setShippingAddress,
 			restoreCustomerBillingIfNeeded,
+			settings.companyRequired,
 			settings.isAmmoOnly,
 			settings.isAmmoEnabled,
 			ammoFflLocked,

@@ -7,6 +7,7 @@ use RefactoredGroup\AutomaticFFL\Helper\Ammo_Destination_Edit;
 use RefactoredGroup\AutomaticFFL\Plugin;
 
 require_once dirname( __DIR__, 2 ) . '/includes/helper/class-cart-analyzer.php';
+require_once dirname( __DIR__, 2 ) . '/includes/helper/class-shipping-recipient.php';
 require_once dirname( __DIR__, 2 ) . '/includes/helper/class-us-states.php';
 require_once dirname( __DIR__, 2 ) . '/includes/helper/class-ammo-destination-edit.php';
 require_once dirname( __DIR__, 2 ) . '/includes/helper/class-config.php';
@@ -552,4 +553,112 @@ affl_test( 'Store API rejects a firearm mixed order even if a dealer is supplied
 	} catch ( AFFL_Test_Route_Exception $error ) {
 		affl_assert_contains( 'cannot be combined', $error->getMessage() );
 	}
+} );
+
+affl_test( 'Blocks dealer recipient replaces customer names and clears only the shipping company on draft and final orders', function () {
+	$extension = affl_firearm_blocks_fixture();
+	$order = new AFFL_Test_Blocks_Order();
+	$billing = $order->billing;
+	$data = affl_complete_blocks_ffl_data();
+	$data['fflRecipientFirstName'] = ' North ';
+	$data['fflRecipientLastName']  = 'Valley Outfitters';
+	$data['fflCompanyName']        = '';
+	foreach ( array( 'fflRecipientFirstName', 'fflRecipientLastName' ) as $key ) {
+		affl_assert_true( isset( $extension->get_schema()[ $key ] ) );
+		affl_assert_same( '', $extension->get_schema_data()[ $key ] );
+	}
+	foreach ( array( 'PUT', 'POST', 'POST' ) as $method ) {
+		$order->shipping['company'] = 'Old company';
+		$order->shipping['first_name'] = 'Stale';
+		$extension->update_order_from_request( $order, affl_blocks_checkout_request( $method, $data ) );
+		$extension->validate_order( $order );
+		affl_assert_same( 'North', $order->shipping['first_name'] );
+		affl_assert_same( 'Valley Outfitters', $order->shipping['last_name'] );
+		affl_assert_same( '', $order->shipping['company'] );
+		affl_assert_same( $billing, $order->billing );
+		affl_assert_same( 'fixture-license', $order->meta['_ffl_license_field'] );
+		affl_assert_same( 1, count( $order->notes ) );
+	}
+	$order->shipping['first_name'] = '';
+	try {
+		$extension->validate_order( $order );
+		throw new RuntimeException( 'A blank recipient must not borrow a billing name.' );
+	} catch ( AFFL_Test_Route_Exception $error ) {
+		affl_assert_contains( 'complete FFL dealer', $error->getMessage() );
+	}
+} );
+
+affl_test( 'Blocks rejects incomplete recipients and destinations before mutating a draft', function () {
+	$extension = affl_firearm_blocks_fixture();
+	foreach ( array( 'fflRecipientFirstName', 'fflCompanyName', 'fflDealerCity', 'fflDealerId', 'fflLicense' ) as $missing ) {
+		$order = new AFFL_Test_Blocks_Order();
+		$data = affl_complete_blocks_ffl_data();
+		$data['fflRecipientFirstName'] = 'Acme';
+		$data['fflRecipientLastName'] = 'Receiving';
+		$data['fflCompanyName'] = '';
+		unset( $data[ $missing ] );
+		try {
+			$extension->update_order_from_request( $order, affl_blocks_checkout_request( 'POST', $data ) );
+			throw new RuntimeException( 'Accepted incomplete selection without ' . $missing );
+		} catch ( AFFL_Test_Route_Exception $error ) {
+			affl_assert_contains( 'complete FFL dealer', $error->getMessage() );
+		}
+		affl_assert_same( 0, $order->save_count );
+	}
+} );
+
+affl_test( 'Blocks required company is available to native validation and omitted before payment', function () {
+	$extension = affl_firearm_blocks_fixture();
+	update_option( 'woocommerce_checkout_company_field', 'required' );
+	$order = new AFFL_Test_Blocks_Order();
+	$data = affl_complete_blocks_ffl_data();
+	$data['fflRecipientFirstName'] = 'Summit';
+	$data['fflRecipientLastName'] = 'Supply';
+	$data['fflCompanyName'] = '';
+	$extension->update_order_from_request( $order, affl_blocks_checkout_request( 'POST', $data ) );
+	affl_assert_same( 'Summit Supply', $order->shipping['company'] );
+	$extension->validate_order( $order );
+	affl_assert_same( '', $order->shipping['company'] );
+} );
+
+affl_test( 'Blocks fixed recipient replaces dealer-name mode and retains formatted company and billing', function () {
+	$extension = affl_firearm_blocks_fixture();
+	$order = new AFFL_Test_Blocks_Order();
+	$data = affl_complete_blocks_ffl_data();
+	$data['fflRecipientFirstName'] = 'Summit';
+	$data['fflRecipientLastName'] = 'Supply';
+	$data['fflCompanyName'] = '';
+	$extension->update_order_from_request( $order, affl_blocks_checkout_request( 'PUT', $data ) );
+	$data['fflRecipientFirstName'] = 'FFL';
+	$data['fflRecipientLastName'] = 'Receiving';
+	$data['fflCompanyName'] = 'Fixture Dealer - fixture-license';
+	$extension->update_order_from_request( $order, affl_blocks_checkout_request( 'POST', $data ) );
+	$extension->validate_order( $order );
+	affl_assert_same( 'FFL', $order->shipping['first_name'] );
+	affl_assert_same( 'Receiving', $order->shipping['last_name'] );
+	affl_assert_same( 'Fixture Dealer - fixture-license', $order->shipping['company'] );
+	affl_assert_same( 'Test', $order->billing['first_name'] );
+
+	$data['fflRecipientFirstName'] = '';
+	try {
+		$extension->update_order_from_request( $order, affl_blocks_checkout_request( 'POST', $data ) );
+		throw new RuntimeException( 'Partial overrides must not mix customer and dealer names.' );
+	} catch ( AFFL_Test_Route_Exception $error ) {
+		affl_assert_contains( 'complete FFL dealer', $error->getMessage() );
+	}
+} );
+
+affl_test( 'an explicit Blocks draft reset removes the dealer recipient marker and license', function () {
+	$extension = affl_firearm_blocks_fixture();
+	$order = new AFFL_Test_Blocks_Order();
+	$data = affl_complete_blocks_ffl_data();
+	$data['fflRecipientFirstName'] = 'Summit';
+	$data['fflRecipientLastName'] = 'Supply';
+	$data['fflCompanyName'] = '';
+	$extension->update_order_from_request( $order, affl_blocks_checkout_request( 'PUT', $data ) );
+	$extension->update_order_from_request( $order, affl_blocks_checkout_request( 'PUT' ) );
+	affl_assert_same( 'yes', $order->get_meta( Store_Api_Extension::DEALER_AS_RECIPIENT ) );
+	$extension->update_order_from_request( $order, affl_blocks_checkout_request( 'PUT', $extension->get_schema_data() ) );
+	affl_assert_same( '', $order->get_meta( Store_Api_Extension::DEALER_AS_RECIPIENT ) );
+	affl_assert_same( '', $order->get_meta( '_ffl_license_field' ) );
 } );

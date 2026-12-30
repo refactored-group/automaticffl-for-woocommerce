@@ -243,7 +243,7 @@ test( 'pickup keeps its native address semantics when the shipping editor opens'
 	expect( mount.textContent ).toBe( '' );
 } );
 
-test( 'native Edit after dealer selection clears the dealer and restarts fresh entry', () => {
+test.each( [ california, { ...california, firstName: 'Summit', lastName: 'Supply', company: '' } ] )( 'native Edit restores personal names after dealer selection (%#)', ( dealer ) => {
 	mockForced = false;
 	const savedShipping = { ...customer, state: 'CA', postcode: '90001' };
 	mockSettings = nativeEditAmmoSettings();
@@ -252,10 +252,13 @@ test( 'native Edit after dealer selection clears the dealer and restarts fresh e
 		billingAddress: { ...customer },
 	};
 	render();
-	choose( california );
+	choose( dealer );
 	expect( mockExtensions.automaticffl.fflLicense ).toBe( 'CA-license' );
 
 	setNativeShippingEditing( true );
+	expect( mockExtensions.automaticffl.fflRecipientFirstName ).toBe( '' );
+	expect( mockExtensions.automaticffl.fflRecipientLastName ).toBe( '' );
+	expect( document.body.classList.contains( 'automaticffl-managed-recipient' ) ).toBe( false );
 	expect( mockExtensions.automaticffl.fflLicense ).toBe( '' );
 	expect( mockCustomer.shippingAddress ).toMatchObject( {
 		first_name: customer.first_name,
@@ -300,6 +303,8 @@ test( 'publishes one full current payload, clears replaced optional data, and re
 		fflExpirationDate: '2030-01-01',
 		fflUuid: 'texas-certificate',
 		fflCompanyName: 'Texas dealer',
+		fflRecipientFirstName: '',
+		fflRecipientLastName: '',
 		fflDealerAddress1: 'Dealer street',
 		fflDealerAddress2: 'Suite 2',
 		fflDealerCity: 'Dallas',
@@ -433,4 +438,54 @@ test( 'ammo retains dealer for restricted billing edits and releases it for unre
 	expect( mockExtensions.automaticffl.fflLicense ).toBe( '' );
 	expect( mockCustomer.shippingAddress.state ).toBe( 'UT' );
 	expect( mockCustomer.billingAddress.state ).toBe( 'UT' );
+} );
+
+test.each( [ false, true ] )( 'dealer name replaces saved names through replacement and billing edits (forced billing %s)', ( forced ) => {
+	mockForced = forced;
+	render();
+	choose( { ...texas, firstName: ' North ', lastName: 'Valley Outfitters', company: '' } );
+	expect( mockExtensions.automaticffl ).toMatchObject( {
+		fflRecipientFirstName: 'North', fflRecipientLastName: 'Valley Outfitters', fflCompanyName: '',
+	} );
+	expect( mockCustomer.shippingAddress ).toMatchObject( { first_name: 'North', last_name: 'Valley Outfitters', company: '' } );
+	expect( mockCustomer.billingAddress ).toEqual( customer );
+	expect( document.body.classList.contains( 'automaticffl-managed-recipient' ) ).toBe( true );
+	choose( { ...california, firstName: 'Summit', lastName: 'Supply', company: '' } );
+	if ( forced ) {
+		billingInput( { ...customer, first_name: 'New', company: 'Billing Company' } );
+		expect( mockCustomer.billingAddress.company ).toBe( 'Billing Company' );
+	}
+	expect( mockCustomer.shippingAddress ).toMatchObject( { first_name: 'Summit', last_name: 'Supply', company: '', state: 'CA' } );
+} );
+
+test( 'a required shipping company is available for native validation without changing the intended label', () => {
+	mockSettings.companyRequired = true;
+	render();
+	choose( { ...texas, firstName: 'North', lastName: 'Valley Outfitters', company: '' } );
+	expect( mockCustomer.shippingAddress.company ).toBe( 'North Valley Outfitters' );
+	expect( mockExtensions.automaticffl.fflCompanyName ).toBe( '' );
+} );
+
+test( 'changing back to a dealer with customer naming restores personal shipping names', () => {
+	mockForced = false;
+	render();
+	choose( { ...texas, firstName: 'Summit', lastName: 'Supply', company: '' } );
+	choose( california );
+	expect( mockExtensions.automaticffl.fflRecipientFirstName ).toBe( '' );
+	expect( mockCustomer.shippingAddress ).toMatchObject( {
+		first_name: customer.first_name, last_name: customer.last_name, company: california.company,
+	} );
+	expect( document.body.classList.contains( 'automaticffl-managed-recipient' ) ).toBe( false );
+} );
+
+test( 'a fixed recipient keeps the company and license suffix across forced billing edits', () => {
+	render();
+	const company = 'Texas dealer - TX-license';
+	choose( { ...texas, firstName: 'FFL', lastName: 'Receiving', company } );
+	billingInput( { ...customer, first_name: 'Avery' } );
+	expect( mockCustomer.shippingAddress ).toMatchObject( { first_name: 'FFL', last_name: 'Receiving', company } );
+	expect( mockCustomer.billingAddress.first_name ).toBe( 'Avery' );
+	expect( mockExtensions.automaticffl ).toMatchObject( {
+		fflRecipientFirstName: 'FFL', fflRecipientLastName: 'Receiving', fflCompanyName: company,
+	} );
 } );

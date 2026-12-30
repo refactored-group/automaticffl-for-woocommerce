@@ -194,6 +194,47 @@ try {
 	$store_api->update_order_from_request( $invalid, $partial );
 	$assert( 'stale-license' === $invalid->get_meta( '_ffl_license_field' ), 'Partial draft update must not mutate existing FFL data.' );
 
+	// Use real WooCommerce order storage to verify each mode, including a
+	// billing-only checkout that overwrites native shipping before projection.
+	foreach ( array(
+		array( '', '', 'Fixture Dealer' ),
+		array( 'North', 'Valley Outfitters', '' ),
+		array( 'FFL', 'Receiving', 'Fixture Dealer - fixture-license' ),
+	) as $case ) {
+		list( $first, $last, $company ) = $case;
+		$_POST = array_merge( $dealer, array(
+			'ffl_recipient_first_name' => $first,
+			'ffl_recipient_last_name'  => $last,
+			'ffl_company_name'         => $company,
+		) );
+		$snapshot = apply_filters( 'woocommerce_checkout_posted_data', $dealer );
+		$_POST = array();
+		$errors = new WP_Error();
+		do_action( 'woocommerce_after_checkout_validation', $snapshot, $errors );
+		$assert( ! $errors->has_errors(), 'Classic recipient failed checkout validation.' );
+		do_action( 'woocommerce_checkout_create_order', $classic, $snapshot );
+		$classic->save();
+
+		$blocks->set_shipping_first_name( 'Test' );
+		$blocks->set_shipping_last_name( 'Customer' );
+		$request->set_param( 'extensions', array( Store_Api_Extension::NAMESPACE => array_merge( $extension_data, array(
+			'fflRecipientFirstName' => $first,
+			'fflRecipientLastName'  => $last,
+			'fflCompanyName'        => $company,
+		) ) ) );
+		$store_api->update_order_from_request( $blocks, $request );
+		$store_api->validate_order( $blocks );
+
+		foreach ( array( $classic, $blocks ) as $order ) {
+			$saved = wc_get_order( $order->get_id() );
+			$assert( ( $first ?: 'Test' ) === $saved->get_shipping_first_name(), 'Saved shipping first name mismatch.' );
+			$assert( ( $last ?: 'Customer' ) === $saved->get_shipping_last_name(), 'Saved shipping last name mismatch.' );
+			$assert( $company === $saved->get_shipping_company(), 'Saved company mismatch.' );
+			$assert( 'Test' === $saved->get_billing_first_name() && 'Customer' === $saved->get_billing_last_name(), 'Billing changed.' );
+			$assert( 'fixture-license' === $saved->get_meta( '_ffl_license_field' ), 'Missing dealer license.' );
+		}
+	}
+	WP_CLI::success( 'All six Classic and Blocks recipient combinations persisted correctly.' );
 	WP_CLI::success( 'Classic replay, final Blocks POST, partial draft update, and fake payment lifecycle checks passed.' );
 } finally {
 	remove_filter( 'pre_http_request', $http_guard, 10 );

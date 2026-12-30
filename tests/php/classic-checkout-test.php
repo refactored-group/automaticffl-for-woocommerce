@@ -85,7 +85,7 @@ affl_test( 'classic FFL fields are registered as native order checkout data', fu
 		)
 	);
 
-	foreach ( array( 'ffl_dealer_id', 'ffl_license_field', 'ffl_expiration_date', 'ffl_uuid', 'ffl_company_name' ) as $key ) {
+	foreach ( array( 'ffl_dealer_id', 'ffl_license_field', 'ffl_expiration_date', 'ffl_uuid', 'ffl_company_name', 'ffl_recipient_first_name', 'ffl_recipient_last_name' ) as $key ) {
 		affl_assert_true( isset( $fields['order'][ $key ] ), $key . ' must be registered.' );
 		affl_assert_same( 'hidden', $fields['order'][ $key ]['type'] );
 	}
@@ -426,4 +426,63 @@ affl_test( 'fresh classic ammo checkout restores persistent shipping over a stal
 	affl_assert_same( 1, WC()->customer->save_count );
 	affl_assert_same( null, WC()->session->get( Plugin::SESSION_FFL_DESTINATION ) );
 	affl_assert_same( '5916 Lost Valley Dr', $GLOBALS['affl_user_meta'][1]['shipping_address_1'] );
+} );
+
+affl_test( 'classic dealer recipient survives billing-only snapshots, refresh and later order creation', function () {
+	affl_firearm_blocks_fixture();
+	$plugin = affl_classic_checkout_plugin();
+	$_POST = affl_complete_classic_ffl_data();
+	$_POST['ffl_recipient_first_name'] = ' North ';
+	$_POST['ffl_recipient_last_name']  = 'Valley Outfitters';
+	$_POST['ffl_company_name']         = '';
+	$data = $plugin->normalize_classic_ffl_checkout_data( $_POST );
+	affl_assert_same( 'North', $data['shipping_first_name'] );
+	affl_assert_same( 'Valley Outfitters', $data['shipping_last_name'] );
+	affl_assert_same( '', $data['shipping_company'] );
+	affl_assert_same( 'Test', $data['billing_first_name'] );
+
+	$errors = new WP_Error();
+	$errors->add( 'shipping_company_required', 'Shipping company is required' );
+	$errors->add( 'billing_company_required', 'Billing company is required' );
+	$plugin->validate_classic_ffl_checkout_data( $data, $errors );
+	affl_assert_same( array( 'billing_company_required' ), $errors->get_error_codes() );
+
+	$_POST = affl_complete_classic_ffl_data();
+	$order = new AFFL_Test_Classic_Order();
+	$data['shipping_first_name'] = 'Stale';
+	$data['shipping_company'] = 'Stale Company';
+	$plugin->override_classic_ffl_shipping_address( $order, $data );
+	affl_assert_same( 'North', $order->shipping['first_name'] );
+	affl_assert_same( 'Valley Outfitters', $order->shipping['last_name'] );
+	affl_assert_same( '', $order->shipping['company'] );
+	affl_assert_same( array(), $order->billing );
+
+	foreach ( array( 'ffl_recipient_last_name', 'ffl_company_name', 'ffl_dealer_id', 'ffl_license_field', 'shipping_city' ) as $missing ) {
+		$partial = $data;
+		unset( $partial[ $missing ] );
+		$errors = new WP_Error();
+		$plugin->validate_classic_ffl_checkout_data( $partial, $errors );
+		affl_assert_same( array( 'ffl_dealer_required' ), $errors->get_error_codes(), $missing );
+	}
+} );
+
+affl_test( 'classic fixed recipient keeps the formatted dealer company and rejects single names', function () {
+	affl_firearm_blocks_fixture();
+	$plugin = affl_classic_checkout_plugin();
+	$_POST = affl_complete_classic_ffl_data();
+	$_POST['ffl_recipient_first_name'] = 'FFL';
+	$_POST['ffl_recipient_last_name']  = 'Receiving';
+	$_POST['ffl_company_name']         = 'Fixture Dealer - fixture-license';
+	$data = $plugin->normalize_classic_ffl_checkout_data( $_POST );
+	$order = new AFFL_Test_Classic_Order();
+	$plugin->override_classic_ffl_shipping_address( $order, $data );
+	affl_assert_same( 'FFL', $order->shipping['first_name'] );
+	affl_assert_same( 'Receiving', $order->shipping['last_name'] );
+	affl_assert_same( 'Fixture Dealer - fixture-license', $order->shipping['company'] );
+	affl_assert_same( 'Test', $data['billing_first_name'] );
+
+	$data['ffl_recipient_last_name'] = '  ';
+	$errors = new WP_Error();
+	$plugin->validate_classic_ffl_checkout_data( $data, $errors );
+	affl_assert_same( array( 'ffl_dealer_required' ), $errors->get_error_codes() );
 } );

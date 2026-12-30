@@ -4,7 +4,7 @@ Contributors: refactoredgroup
 License: GPLv3
 License URI: http://www.gnu.org/licenses/gpl.html
 Tags: FFL Locator, Firearms, Search, FFL, Guns
-Stable tag: 1.0.35
+Stable tag: 1.0.36
 Tested up to: 7.2
 Requires at least: 5.6
 Requires PHP: 7.0
@@ -14,6 +14,10 @@ Requires PHP: 7.0
 Automatic FFL is a powerful extension designed to simplify the process of shipping firearms to Federal Firearms License (FFL) dealers.
 
 Mixed-cart banners in Classic and Blocks let shoppers choose which group to check out. The other group is saved and put back in the cart after checkout. Buttons show total quantities with singular/plural wording, and firearm/ammunition notices share a compact design.
+
+## Shipping recipient
+
+In Automatic FFL, edit your WooCommerce store and enable **Use a custom shipping recipient**. Leave both fields blank to use the selected dealer’s name once, without a second company line. Enter both names to use a fixed recipient and keep the dealer company. Leave the switch off to use the customer’s name. This applies to dealer shipments in Classic and Checkout Blocks.
 
 ## Overview
 

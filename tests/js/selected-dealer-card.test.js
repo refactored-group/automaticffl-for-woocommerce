@@ -42,6 +42,15 @@ test( 'identifies the retained card as the selected FFL dealer', () => {
 	);
 	expect( mount.textContent ).toContain( '(972)-292-7678' );
 
+	act( () => root.render(
+		<SelectedDealerCard
+			dealer={ { company: '', address1: '42 Dealer Street' } }
+			userName={ { first_name: 'North', last_name: 'Valley Outfitters' } }
+		/>
+	) );
+	expect( mount.querySelector( '.customer-name' ).textContent ).toBe( 'North Valley Outfitters' );
+	expect( mount.querySelector( '.dealer-name' ) ).toBeNull();
+
 	act( () => root.unmount() );
 	mount.remove();
 } );

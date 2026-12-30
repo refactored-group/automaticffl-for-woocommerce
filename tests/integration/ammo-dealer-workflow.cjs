@@ -41,6 +41,37 @@ include 'templates/checkout/ffl-map-js.php';
       assert.equal($('form.checkout').triggerHandler('checkout_place_order'), false, 'restricted ammo requires a dealer');
       assert.equal($('.automaticffl-checkout-error').text(), 'Dealer required', 'restricted ammo shows one dealer error');
 
+      if (!billingOnly) {
+        $('#shipping_first_name').val('Pat');
+        $('#shipping_last_name').val('Customer');
+        $('#shipping_company').val('Personal Co');
+        $('#shipping_address_1').val('Customer street');
+      }
+      const select = value => w.dispatchEvent(new w.MessageEvent('message', {
+        origin: 'http://localhost:9090', data: { type: 'dealerUpdate', value },
+      }));
+      const named = { id: 87, fflID: 'CA-dealer', firstName: 'Summit', lastName: 'Supply', company: '',
+        address1: 'Dealer street', stateOrProvinceCode: 'CA', countryCode: 'US', postalCode: '90210' };
+      select(named);
+      assert.equal($('#shipping_first_name').val(), 'Summit');
+      assert.equal($(w.document.body).hasClass('automaticffl-managed-recipient'), true);
+      select({ ...named, firstName: 'Island', lastName: 'Dealer', stateOrProvinceCode: 'PR' });
+      $(w.document.body).trigger('updated_checkout');
+      assert.equal($('#ffl_recipient_first_name').val(), 'Island');
+      $('#shipping_country').val('US');
+      $('#shipping_state').val('UT').trigger('change');
+      $(w.document.body).trigger('updated_checkout');
+      assert.equal($('#ffl_license_field').val(), '', 'cleared selection stays cleared after a refresh');
+      assert.equal($('#ffl_recipient_first_name').val(), '');
+      assert.equal($('#ffl_recipient_last_name').val(), '');
+      assert.equal($(w.document.body).hasClass('automaticffl-managed-recipient'), false);
+      assert.equal($('#shipping_first_name').val(), billingOnly ? '' : 'Pat');
+      assert.equal($('#shipping_last_name').val(), billingOnly ? '' : 'Customer');
+      assert.equal($('#shipping_company').val(), billingOnly ? '' : 'Personal Co');
+      assert.equal($('#shipping_address_1').val(), billingOnly ? '' : 'Customer street');
+      assert.equal($('#billing_first_name').val(), 'Alex');
+      $('#shipping_state').val('CA').trigger('change');
+
       for (const [id, state] of [[101, 'TX'], [202, 'CO'], [303, 'DC']]) {
         w.dispatchEvent(new w.MessageEvent('message', {
           origin: 'http://localhost:9090',

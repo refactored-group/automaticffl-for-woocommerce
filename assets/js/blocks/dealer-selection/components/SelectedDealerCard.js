@@ -56,7 +56,7 @@ const SelectedDealerCard = ( { dealer, userName } ) => {
 			<p>{ __( 'Selected FFL dealer', 'automaticffl-for-wc' ) }:</p>
 			<div id="ffl-selected-dealer" className="ffl-result-body">
 				<p className="customer-name">{ fullName }</p>
-				<p className="dealer-name">{ dealer.company || '' }</p>
+				{ dealer.company && <p className="dealer-name">{ dealer.company }</p> }
 				<p className="dealer-address">{ formattedAddress }</p>
 				{ dealer.phone && (
 					<a href={ `tel:${ dealer.phone }` }>

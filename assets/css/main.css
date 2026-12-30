@@ -68,7 +68,11 @@
 #ffl_license_field_field,
 #ffl_expiration_date_field,
 #ffl_uuid_field,
-#ffl_company_name_field {
+#ffl_company_name_field,
+#ffl_recipient_first_name_field,
+#ffl_recipient_last_name_field,
+body.automaticffl-managed-recipient #shipping_first_name_field,
+body.automaticffl-managed-recipient #shipping_last_name_field {
   display: none !important;
 }
 
@@ -119,9 +123,7 @@ body {
  *
  * Post-pick: cart shipping is the dealer's address. Edit first releases
  *            the dealer lock and starts a fresh names-only destination.
- *            While locked, the form shows only
- *            first/last name so the customer can fix typos without
- *            losing the dealer-set fields.
+ *            While locked, only customer-managed names stay editable.
  *
  * Selectors target stable HTML attributes (input name + element id)
  * — not WooCommerce's internal .wc-block-components-* class names —
@@ -136,7 +138,7 @@ body {
  * targets the outer wrapper.
  *
  * first_name and last_name are intentionally NOT in the list — those
- * stay editable so the customer can correct typos at any time.
+ * stay editable unless the dealer supplies the recipient above.
  *
  * :has() browser support: Safari 15.4+ (Mar 2022), Chrome 105+
  * (Aug 2022), Firefox 121+ (Dec 2023). Within WC Blocks' modern
@@ -145,6 +147,7 @@ body {
 /* Some Blocks versions omit input names. Limit this fallback to direct
  * form-field wrappers: the form also contains a hidden address-2 helper.
  * Hide that helper itself too; theme input sizing can otherwise give it a row. */
+body.automaticffl-managed-recipient #shipping-fields div:has(> input:is(#shipping-first_name, #shipping-last_name, [name="shipping_first_name"], [name="shipping_last_name"])),
 body.automaticffl-ffl-required #shipping-fields .wc-block-components-address-form > div:has(> input[id^="shipping-"]:not([id="shipping-first_name"]):not([id="shipping-last_name"])),
 body.automaticffl-ffl-required #shipping-fields div:has(> select[id^="shipping-"]),
 body.automaticffl-ffl-required #shipping-fields .wc-block-components-address-form__address_2-toggle,
